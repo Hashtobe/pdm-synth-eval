@@ -1,0 +1,23 @@
+# Use-case specific weights across the 5 modules
+# Each block must contain: statistical, temporal, utility, drift, privacy
+
+anomaly:
+  statistical: 0.20
+  temporal: 0.30
+  utility: 0.30
+  drift: 0.15
+  privacy: 0.05
+
+rul:
+  statistical: 0.15
+  temporal: 0.25
+  utility: 0.30
+  drift: 0.25
+  privacy: 0.05
+
+data_sharing:
+  statistical: 0.25
+  temporal: 0.15
+  utility: 0.10
+  drift: 0.10
+  privacy: 0.40

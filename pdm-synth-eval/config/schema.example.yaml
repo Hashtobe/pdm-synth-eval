@@ -1,0 +1,21 @@
+# Example schema for the evaluation framework
+
+# Continuous numeric features (sensor statistics / engineered features)
+continuous_features:
+  - sensor_mean
+  - sensor_std
+  - sensor_kurtosis
+
+# Categorical features (machine id, regime, shift, etc.)
+categorical_features:
+  - machine_type
+  - regime
+
+# Optional: target for utility evaluation
+# target: label
+# task_type: classification  # or regression
+
+# Optional ordering columns (recommended if you evaluate drift)
+# id_column: asset_id
+# time_column: timestamp
+# window_column: window_id

@@ -1,0 +1,36 @@
+# schema.yaml — passend zu real.csv.csv & synthetic.csv.csv
+
+continuous_features:
+  - LAT_016
+  - LONG_017
+  - TRAFFIC_LANES_ON_028A
+  - ADT_029
+  - DEGREES_SKEW_034
+  - MAIN_UNIT_SPANS_045
+  - MAX_SPAN_LEN_MT_048
+  - STRUCTURE_LEN_MT_049
+  - ROADWAY_WIDTH_MT_051
+  - SUPERSTRUCTURE_COND_059
+  - SUBSTRUCTURE_COND_060
+  - PERCENT_ADT_TRUCK_109
+  - NEW_DATE_OF_INSPECT_YEAR_090
+  - AGE
+  - YEARS_AFTER_RECONSTRUCTION
+
+categorical_features:
+  - TOLL_020
+  - MAINTENANCE_021
+  - FUNCTIONAL_CLASS_026
+  - STRUCTURE_KIND_043A
+  - STRUCTURE_TYPE_043B
+  - DECK_STRUCTURE_TYPE_107
+  - SURFACE_TYPE_108A
+  - MEMBRANE_TYPE_108B
+  - DECK_PROTECTION_108C
+  - ORIGINAL_INSPECTED_YEAR
+
+target: DECK_COND_058
+task_type: classification
+
+id_column: Bridge_id
+time_column: data_year
