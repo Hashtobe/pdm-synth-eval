@@ -53,14 +53,13 @@ def corr_frobenius(real: pd.DataFrame, syn: pd.DataFrame) -> MetricResult:
 
 
 def mmd_rbf(real: pd.DataFrame, syn: pd.DataFrame, gamma: float | None = None) -> MetricResult:
-    # Subsample for speed on large data
+    # Teilstichprobe aus Laufzeitgründen, die Kernelmatrix wächst quadratisch.
     n = min(len(real), len(syn), 2000)
     r = real.sample(n=n, random_state=42).values
     s = syn.sample(n=n, random_state=42).values
 
     if gamma is None:
-        # Median heuristic on real distances
-        # Use a small subset to compute median pairwise distance
+        # Median-Heuristik auf den realen Daten bestimmt die Kernelbreite.
         m = min(n, 500)
         rs = r[:m]
         d2 = np.sum((rs[:, None, :] - rs[None, :, :]) ** 2, axis=2)

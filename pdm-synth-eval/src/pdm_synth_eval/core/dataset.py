@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -20,6 +20,10 @@ class Meta:
     window_column: Optional[str]
     scaler: StandardScaler
     encoder: OneHotEncoder
+    # Zielwerte in der Zeilenreihenfolge der zurückgegebenen Merkmalsmatrizen.
+    # Aus unsortierten Eingaberahmen gelesene Ziele wären fehlausgerichtet.
+    y_real: Optional[pd.Series] = field(default=None, repr=False)
+    y_syn: Optional[pd.Series] = field(default=None, repr=False)
 
 
 def _ensure_columns(df: pd.DataFrame, cols: List[str]) -> None:
@@ -56,7 +60,7 @@ def load_and_prepare(
     _ensure_columns(real_df, required)
     _ensure_columns(synthetic_df, required)
 
-    # Sort by (id, time) if available to make drift/temporal evaluations reproducible
+    # Sortierung nach Bauwerk und Jahr, damit Modul 2 und 4 eine definierte Zeilenfolge haben.
     sort_cols = []
     if id_col:
         sort_cols.append(id_col)
@@ -66,24 +70,20 @@ def load_and_prepare(
         real_df = real_df.sort_values(sort_cols).reset_index(drop=True)
         synthetic_df = synthetic_df.sort_values(sort_cols).reset_index(drop=True)
 
-    # Keep only schema columns (avoid extra cols drifting into evaluation)
     keep_cols = list(dict.fromkeys(required))
     real_df = real_df[keep_cols]
     synthetic_df = synthetic_df[keep_cols]
 
-    # Target extraction
     y_real = None
     y_syn = None
     if target:
         y_real = real_df[target]
         y_syn = synthetic_df[target]
 
-    # Feature extraction
     drop_cols = [c for c in [target, id_col, time_col, win_col] if c]
     X_real_raw = real_df.drop(columns=drop_cols, errors="ignore")
     X_syn_raw = synthetic_df.drop(columns=drop_cols, errors="ignore")
 
-    # Basic type handling
     for c in cont:
         X_real_raw[c] = pd.to_numeric(X_real_raw[c], errors="coerce")
         X_syn_raw[c] = pd.to_numeric(X_syn_raw[c], errors="coerce")
@@ -92,7 +92,7 @@ def load_and_prepare(
         X_real_raw[c] = X_real_raw[c].astype(str)
         X_syn_raw[c] = X_syn_raw[c].astype(str)
 
-    # Impute missing values simply (prototype)
+    # Median der realen Daten als Ersatzwert, damit beide Seiten gleich behandelt werden.
     for c in cont:
         m = float(np.nanmedian(X_real_raw[c].values))
         X_real_raw[c] = X_real_raw[c].fillna(m)
@@ -102,7 +102,7 @@ def load_and_prepare(
         X_real_raw[c] = X_real_raw[c].fillna("__MISSING__")
         X_syn_raw[c] = X_syn_raw[c].fillna("__MISSING__")
 
-    # Scale continuous on REAL, then apply to both
+    # Skalierung und Kodierung werden auf den realen Daten gefittet, sie definieren die Referenz.
     scaler = StandardScaler()
     X_real_cont = pd.DataFrame(index=X_real_raw.index)
     X_syn_cont = pd.DataFrame(index=X_syn_raw.index)
@@ -120,7 +120,6 @@ def load_and_prepare(
     else:
         scaler.fit(np.zeros((1, 1)))
 
-    # One-hot encode categorical on REAL, apply to both
     encoder = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
     X_real_cat = pd.DataFrame(index=X_real_raw.index)
     X_syn_cat = pd.DataFrame(index=X_syn_raw.index)
@@ -147,6 +146,8 @@ def load_and_prepare(
         window_column=win_col,
         scaler=scaler,
         encoder=encoder,
+        y_real=None if y_real is None else y_real.reset_index(drop=True),
+        y_syn=None if y_syn is None else y_syn.reset_index(drop=True),
     )
 
    

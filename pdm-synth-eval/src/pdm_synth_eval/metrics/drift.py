@@ -16,7 +16,6 @@ def windowed_mean_mse(real: pd.DataFrame, syn: pd.DataFrame, n_windows: int = 10
     real = real.iloc[:n]
     syn = syn.iloc[:n]
 
-    # split indices into windows
     idx = np.array_split(np.arange(n), n_windows)
     r_means = []
     s_means = []

@@ -45,7 +45,6 @@ def fft_mag_l2(real: pd.DataFrame, syn: pd.DataFrame, n_freq: int = 128) -> Metr
         s = np.abs(np.fft.rfft(syn[col].values))
         r = r[:n_freq]
         s = s[:n_freq]
-        # Pad if needed
         if len(r) < n_freq:
             r = np.pad(r, (0, n_freq - len(r)))
         if len(s) < n_freq:

@@ -48,13 +48,29 @@ def main() -> None:
     p.add_argument("--out", default="results/results.json")
     p.add_argument("--out_md", default=None, help="Optional Markdown report path")
 
-    # Debug/diagnostics
     p.add_argument("--debug", action="store_true", help="Enable verbose debug logging")
     p.add_argument(
         "--nrows",
         type=int,
         default=None,
-        help="Read only first N rows from each CSV (quick test).",
+        help="Evaluate only N rows per dataset. How they are drawn: see --sample_mode.",
+    )
+    p.add_argument(
+        "--sample_mode",
+        choices=["random", "head"],
+        default="random",
+        help=(
+            "How --nrows is applied. 'random' (default): draw N rows at random from "
+            "the full dataset, so both sides are drawn on a comparable basis. "
+            "'head': take the first N rows in file order (legacy behaviour) - NOT "
+            "representative if a file is sorted, e.g. by id."
+        ),
+    )
+    p.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed for --sample_mode random.",
     )
 
     args = p.parse_args()
@@ -100,13 +116,33 @@ def main() -> None:
 
         _log_step(logger, "2) Read CSVs")
         t = _now()
-        read_kwargs = {}
-        if args.nrows is not None:
-            read_kwargs["nrows"] = args.nrows
-            logger.info(f"Reading only first nrows={args.nrows} for quick test")
+        if args.nrows is not None and args.sample_mode == "head":
+            # Nur zum Nachvollziehen früherer Läufe, nicht repräsentativ.
+            logger.warning(
+                f"sample_mode=head: taking the FIRST {args.nrows} rows in file order. "
+                "If a file is sorted (e.g. by id), this subsample does not represent "
+                "its parent dataset and the two sides are not comparable."
+            )
+            real_df = pd.read_csv(real_path, nrows=args.nrows)
+            syn_df = pd.read_csv(syn_path, nrows=args.nrows)
+        else:
+            real_df = pd.read_csv(real_path)
+            syn_df = pd.read_csv(syn_path)
+            logger.info(f"full real shape: {real_df.shape}")
+            logger.info(f"full syn  shape: {syn_df.shape}")
+            if args.nrows is not None:
+                n = int(args.nrows)
+                if n > len(real_df) or n > len(syn_df):
+                    raise ValueError(
+                        f"--nrows={n} exceeds available rows "
+                        f"(real={len(real_df)}, synthetic={len(syn_df)})."
+                    )
+                logger.info(
+                    f"sample_mode=random: drawing {n} rows per dataset (seed={args.seed})"
+                )
+                real_df = real_df.sample(n=n, random_state=args.seed).reset_index(drop=True)
+                syn_df = syn_df.sample(n=n, random_state=args.seed).reset_index(drop=True)
 
-        real_df = pd.read_csv(real_path, **read_kwargs)
-        syn_df = pd.read_csv(syn_path, **read_kwargs)
         logger.info(f"real shape: {real_df.shape}")
         logger.info(f"syn  shape: {syn_df.shape}")
         logger.info(f"Step time: {_now() - t:.2f}s")
@@ -117,7 +153,6 @@ def main() -> None:
         cat = set(schema.get("categorical_features", []) or [])
         required = cont | cat
 
-        # Optional columns
         for k in ["target", "id_column", "time_column", "window_column"]:
             v = schema.get(k)
             if v:
@@ -140,6 +175,17 @@ def main() -> None:
         X_real, X_syn, meta = load_and_prepare(real_df, syn_df, schema)
         logger.info(f"X_real shape: {X_real.shape}")
         logger.info(f"X_syn  shape: {X_syn.shape}")
+        if schema.get("target"):
+            if getattr(meta, "y_real", None) is not None:
+                logger.info(
+                    "Target alignment: OK - labels taken from Meta, same row order as features "
+                    f"(n={len(meta.y_real)}, classes={sorted(meta.y_real.unique().tolist())})"
+                )
+            else:
+                logger.warning(
+                    "Target alignment: labels fall back to the raw input frames. "
+                    "Features and labels may be misaligned."
+                )
         logger.info(f"Meta: {meta}")
         logger.info(f"Step time: {_now() - t:.2f}s")
 
@@ -160,6 +206,18 @@ def main() -> None:
 
         _log_step(logger, "6) Write outputs")
         t = _now()
+
+        # Herkunft des Laufs in der Ergebnisdatei festhalten.
+        result["run_config"] = {
+            "real": str(real_path),
+            "synthetic": str(syn_path),
+            "usecase": args.usecase,
+            "n_rows_evaluated": int(len(real_df)),
+            "subsampled": args.nrows is not None,
+            "sample_mode": args.sample_mode if args.nrows is not None else "full",
+            "seed": args.seed if (args.nrows is not None and args.sample_mode == "random") else None,
+        }
+
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(result, indent=2), encoding="utf-8")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Dict, Optional, Tuple
 
 import numpy as np
@@ -18,7 +19,18 @@ from pdm_synth_eval.core.normalize import MetricResult, score_identity
 
 def _split(real_X: pd.DataFrame, real_y: pd.Series, task_type: str):
     if task_type == "classification":
-        return train_test_split(real_X, real_y, test_size=0.3, random_state=42, stratify=real_y)
+        counts = pd.Series(real_y).value_counts()
+        if len(counts) > 1 and int(counts.min()) >= 2:
+            return train_test_split(
+                real_X, real_y, test_size=0.3, random_state=42, stratify=real_y
+            )
+        # Stratifizierung scheitert an Klassen mit nur einer Beobachtung.
+        rare = sorted(counts[counts < 2].index.tolist())
+        logging.getLogger("pdm-eval").warning(
+            "Baseline split: stratification not possible, classes with <2 members: %s. "
+            "Falling back to an unstratified split.",
+            rare,
+        )
     return train_test_split(real_X, real_y, test_size=0.3, random_state=42)
 
 
@@ -30,7 +42,7 @@ def _classification_scores(model, X_test, y_test) -> Dict[str, float]:
         proba = None
     pred = model.predict(X_test)
     out = {}
-    # ROC-AUC requires probability and binary labels
+    # ROC-AUC nur bei zwei Klassen, sonst makro-gemittelter F1.
     if proba is not None and len(np.unique(y_test)) == 2:
         out["roc_auc"] = float(roc_auc_score(y_test, proba))
     out["f1"] = float(f1_score(y_test, pred, average="binary" if len(np.unique(y_test)) == 2 else "macro"))
@@ -47,10 +59,9 @@ def _regression_scores(model, X_test, y_test) -> Dict[str, float]:
 
 
 def _pick_utility_score(task_type: str, scores: Dict[str, float]) -> float:
-    # Main scalar utility score used for aggregation
+    # Skalarer Kennwert, der in den Modul-Score eingeht.
     if task_type == "classification":
         return float(scores.get("roc_auc", scores.get("f1", 0.0)))
-    # regression: transform RMSE to a bounded score, prefer r2 if available
     if "r2" in scores:
         return float(max(0.0, min(1.0, (scores["r2"] + 1.0) / 2.0)))
     rmse = float(scores.get("rmse", 0.0))
@@ -58,7 +69,6 @@ def _pick_utility_score(task_type: str, scores: Dict[str, float]) -> float:
 
 
 def tstr(real_X: pd.DataFrame, real_y: pd.Series, syn_X: pd.DataFrame, syn_y: pd.Series, task_type: str) -> MetricResult:
-    # Train on synthetic, test on real
     X_test_real = real_X
     y_test_real = real_y
 
@@ -77,7 +87,6 @@ def tstr(real_X: pd.DataFrame, real_y: pd.Series, syn_X: pd.DataFrame, syn_y: pd
 
 
 def trts(real_X: pd.DataFrame, real_y: pd.Series, syn_X: pd.DataFrame, syn_y: pd.Series, task_type: str) -> MetricResult:
-    # Train on real, test on synthetic
     if task_type == "classification":
         model = RandomForestClassifier(n_estimators=300, random_state=42)
         model.fit(real_X, real_y)
@@ -116,7 +125,6 @@ def run(real_X: pd.DataFrame, syn_X: pd.DataFrame, real_y: Optional[pd.Series], 
             "trts": MetricResult("trts", raw=0.0, score=0.0, details={"error": "target/task_type not provided"}),
         }
 
-    # Ensure classification labels are int-like
     if task_type == "classification":
         real_y2 = pd.Series(real_y).astype(int)
         syn_y2 = pd.Series(syn_y).astype(int)

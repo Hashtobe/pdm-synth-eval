@@ -10,7 +10,6 @@ from pdm_synth_eval.metrics import drift, privacy, statistical, temporal, utilit
 
 
 def _module_payload(metric_results: Dict[str, Any]) -> Dict[str, Any]:
-    # metric_results: name -> MetricResult
     metrics = []
     scores = {}
     for _k, mr in metric_results.items():
@@ -29,34 +28,32 @@ def evaluate_framework(
     raw_real_df: Optional[pd.DataFrame] = None,
     raw_syn_df: Optional[pd.DataFrame] = None,
 ) -> Dict[str, Any]:
-    """Run all 5 modules and return a JSON-serializable result.
-Die Funktion evaluate_framework führt die eigentliche Bewertung durch.
-Sie ruft intern alle Bewertungsmodule auf,
-darunter statistische Ähnlichkeit, zeitliche Struktur,
-Utility, Drift und Privacy, und berechnet daraus einen Gesamtscore.
-    """
+    """Führt alle fünf Bewertungsmodule aus und aggregiert sie zum Gesamtscore (vgl. Formel 4.1)."""
 
-    # Module 1: Statistical similarity
     m1 = statistical.run(real, synthetic)
 
-    # Module 2: Temporal / time-structure diagnostics (proxy on feature series)
     m2 = temporal.run(real, synthetic)
 
-    # Module 3: Utility (requires target)
+    # Modul 3 benötigt eine Zielvariable, die übrigen Module nicht.
     y_real = None
     y_syn = None
     task_type = None
     target = schema.get("target")
     task_type = schema.get("task_type")
-    if target and raw_real_df is not None and raw_syn_df is not None:
-        y_real = raw_real_df[target]
-        y_syn = raw_syn_df[target]
+    if target:
+        # Ziele aus Meta, sie teilen die Zeilenfolge der Merkmalsmatrizen.
+        if meta is not None and getattr(meta, "y_real", None) is not None \
+                and getattr(meta, "y_syn", None) is not None:
+            y_real = meta.y_real
+            y_syn = meta.y_syn
+        elif raw_real_df is not None and raw_syn_df is not None:
+            # Rückfallweg ohne Meta, nur bei identischer Zeilenfolge korrekt.
+            y_real = raw_real_df[target]
+            y_syn = raw_syn_df[target]
     m3 = utility.run(real, synthetic, y_real, y_syn, task_type)
 
-    # Module 4: Drift
     m4 = drift.run(real, synthetic)
 
-    # Module 5: Privacy
     m5 = privacy.run(real, synthetic)
 
     modules = {

@@ -10,11 +10,8 @@ from pdm_synth_eval.core.normalize import MetricResult, score_inverse_distance
 
 
 def dcr_mean(real: pd.DataFrame, syn: pd.DataFrame) -> MetricResult:
-    """Distance to Closest Record (DCR): average NN distance of synthetic to real.
-
-    Interpretation (prototype): larger distance -> lower re-identification risk.
-    We convert to score in [0,1] where larger distance -> larger score.
-    """
+    """Mittlerer Abstand jedes synthetischen Datensatzes zum nächsten realen (vgl. Abschnitt 5.3.5)."""
+    # Teilstichprobe aus Laufzeitgründen, die Nachbarsuche skaliert quadratisch.
     n = min(len(real), len(syn), 5000)
     if n < 2:
         return MetricResult(name="dcr_mean", raw=0.0, score=1.0, details={"note": "too_few_rows"})
@@ -26,17 +23,13 @@ def dcr_mean(real: pd.DataFrame, syn: pd.DataFrame) -> MetricResult:
     nn.fit(real_s)
     distances, _ = nn.kneighbors(syn_s, n_neighbors=1)
     avg = float(np.mean(distances))
-    # Here avg is already in standardized feature space; typical values ~0..few
+    # Monoton steigende Normierung: größerer Abstand bedeutet geringeres Risiko.
     score = float(avg / (avg + 1.0))
     return MetricResult(name="dcr_mean", raw=avg, score=score, details={"n": int(n)})
 
 
 def real_vs_syn_discriminator_auc(real: pd.DataFrame, syn: pd.DataFrame) -> MetricResult:
-    """Train a classifier to distinguish real vs synthetic.
-
-    Higher AUC => easier to distinguish => synthetic is less realistic.
-    This is NOT a formal privacy guarantee; treat as diagnostic.
-    """
+    """Trennschärfe zwischen realen und synthetischen Daten, keine formale Datenschutzgarantie."""
     from sklearn.ensemble import RandomForestClassifier
     from sklearn.metrics import roc_auc_score
     from sklearn.model_selection import train_test_split
@@ -55,8 +48,10 @@ def real_vs_syn_discriminator_auc(real: pd.DataFrame, syn: pd.DataFrame) -> Metr
     clf.fit(X_train, y_train)
     proba = clf.predict_proba(X_test)[:, 1]
     auc = float(roc_auc_score(y_test, proba))
-    # score: closer to 0.5 is better, closer to 1.0 is worse.
-    score = float(1.0 - min(1.0, (auc - 0.5) / 0.5))
+    # Symmetrische Behandlung: ein Diskriminator mit AUC < 0.5 entspricht durch
+    # Invertierung seiner Vorhersagen einem mit 1 - AUC (vgl. Formel 5.2).
+    auc_sym = max(auc, 1.0 - auc)
+    score = float(1.0 - (auc_sym - 0.5) / 0.5)
     return MetricResult(name="disc_auc", raw=auc, score=score, details={"n": int(n)})
 
 
